@@ -1,0 +1,34 @@
+@startuml
+title Séquence — panne d'un nœud et auto-guérison (self-healing)
+skinparam shadowing false
+participant "Nœud 1" as N1
+participant "HeartbeatMonitor" as HB
+participant "MetadataServiceImpl" as M
+participant "ReplicationManager" as RM
+participant "Nœud 2\n(détient le bloc)" as N2
+participant "Nœud 3\n(cible)" as N3
+
+N1 -> M : heartbeat()  [toutes les 3 s]
+note over N1 : PANNE (plus de heartbeat)
+HB -> M : expireNodes(timeout = 10 s)
+M -> M : nœud 1 « EN PANNE »,\nretire ses répliques de la table des blocs
+HB -> RM : scan()
+RM -> M : pour chaque bloc : répliques vivantes < facteur voulu ?
+RM -> M : choisit source (N2) + cible (N3, la moins chargée)
+RM -> M : file REPLICATE(blockId, source=N2) pour N3
+
+N3 -> M : heartbeat()
+M --> N3 : [REPLICATE blockId depuis N2]
+N3 -> N2 : GET blockId  [TCP]
+N2 --> N3 : octets
+N3 -> N3 : vérifie SHA-256 et taille, écrit le bloc
+N3 -> M : blockReceived(N3, blockId, taille, sha256)
+M -> M : réplique ajoutée → bloc à nouveau à R répliques
+
+== Retour de N1 plus tard ==
+N1 -> M : heartbeat()
+M --> N1 : DfsException(UNKNOWN_NODE)
+N1 -> M : register(info, liste des blocs détenus)
+RM -> M : bloc sur-répliqué (R+1)
+M --> N1 : DELETE blockId (copie en trop, nœud le plus chargé)
+@enduml

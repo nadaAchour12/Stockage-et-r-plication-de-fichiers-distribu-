@@ -1,0 +1,6 @@
+echantillon_simple<-population[sample(1:nrow(population),50),]
+install.packages("tidyverse")
+install.packages("tidyverse")
+install.packages("tidyverse")
+install.packages("tidyverse")
+install.packages("tidyverse")

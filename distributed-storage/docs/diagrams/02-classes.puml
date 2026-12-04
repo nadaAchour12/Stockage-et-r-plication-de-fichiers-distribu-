@@ -1,0 +1,127 @@
+@startuml
+title Diagramme de classes (principales classes)
+skinparam shadowing false
+skinparam classAttributeIconSize 0
+skinparam packageStyle rectangle
+
+package "common" {
+  interface MetadataService <<Remote>> {
+    +mkdir(user, path)
+    +list(user, dir) : List<FileInfo>
+    +stat(user, path) : FileInfo
+    +createFile(user, path, size, blockSize, replication) : FileInfo
+    +commitFile(user, path, checksums)
+    +openFile(user, path) : FileInfo
+    +delete(user, path)
+    +share(owner, path, target)
+    +unshare(owner, path, target)
+    +getClusterStatus() : ClusterStatus
+  }
+  interface NodeRegistryService <<Remote>> {
+    +register(info, storedBlockIds)
+    +heartbeat(nodeId, used, capacity, blocks) : List<NodeCommand>
+    +blockReceived(nodeId, blockId, size, sha256)
+  }
+  class FileInfo {
+    -path, owner, size, blockSize, replication
+    -complete, directory
+    -readers : Set<String>
+    -blocks : List<BlockInfo>
+  }
+  class BlockInfo {
+    -blockId, index, size, checksum
+    -locations : List<NodeInfo>
+  }
+  class NodeInfo {
+    -nodeId, host, port
+    -capacityBytes, usedBytes, alive
+  }
+  class NodeCommand {
+    -type : REPLICATE | DELETE
+    -blockId, source, expectedSize, expectedChecksum
+  }
+  class Protocol <<constantes TCP>>
+  class BlockTransfer {
+    +{static} putBlock(...)
+    +{static} getBlock(...)
+    +{static} hasBlock(...)
+    +{static} deleteBlock(...)
+  }
+  FileInfo "1" *-- "0..*" BlockInfo
+  BlockInfo "1" o-- "0..*" NodeInfo : répliques
+  NodeRegistryService ..> NodeCommand
+}
+
+package "metadata" {
+  class MetadataServer {
+    +{static} start(...) : MetadataServer
+    +{static} main(args)
+  }
+  class MetadataServiceImpl {
+    ~files, dirs, blocks, locations
+    ~nodes : Map<String, NodeState>
+    ~inflight
+    +expireNodes(timeoutMs)
+    -chooseTargets(count, size, exclude)
+  }
+  class NodeState {
+    ~info, alive, lastHeartbeat
+    ~commands : Queue<NodeCommand>
+    ~pendingDeletes
+  }
+  class HeartbeatMonitor {
+    +start()
+    ~tick()
+  }
+  class ReplicationManager {
+    +scan()
+  }
+  MetadataServer --> MetadataServiceImpl
+  MetadataServer --> HeartbeatMonitor
+  MetadataServiceImpl ..|> MetadataService
+  MetadataServiceImpl ..|> NodeRegistryService
+  MetadataServiceImpl "1" *-- "0..*" NodeState
+  HeartbeatMonitor --> MetadataServiceImpl
+  HeartbeatMonitor --> ReplicationManager
+  ReplicationManager --> MetadataServiceImpl
+}
+
+package "storage" {
+  class StorageNode {
+    -heartbeat() / execute(NodeCommand)
+    -replicate(cmd)
+  }
+  class BlockStore {
+    +put(id, in, length, sha256)
+    +has / path / delete
+    +listBlocks()
+    +usedBytes()
+  }
+  class TcpBlockServer {
+    -handle(socket)
+    -doPut / doGet
+  }
+  StorageNode *-- BlockStore
+  StorageNode *-- TcpBlockServer
+  TcpBlockServer --> BlockStore
+  StorageNode ..> NodeRegistryService : RMI
+  StorageNode ..> BlockTransfer
+}
+
+package "client" {
+  class DfsCli
+  class DfsClient
+  class UploadManager {
+    +upload(local, remote, replication, listener)
+  }
+  class DownloadManager {
+    +download(remote, local, listener)
+  }
+  DfsCli --> DfsClient
+  DfsClient --> UploadManager
+  DfsClient --> DownloadManager
+  DfsClient ..> MetadataService : RMI
+  UploadManager ..> BlockTransfer
+  DownloadManager ..> BlockTransfer
+}
+@enduml

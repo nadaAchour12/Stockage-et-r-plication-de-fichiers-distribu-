@@ -1,0 +1,64 @@
+@startuml
+title Architecture globale — plan de contrôle (RMI) et plan de données (TCP)
+skinparam componentStyle rectangle
+skinparam shadowing false
+skinparam defaultFontName Helvetica
+
+actor "Utilisateur" as U
+
+node "Poste client" {
+  component "DfsCli\n(UploadManager / DownloadManager)" as CLI
+}
+
+node "Serveur de métadonnées" {
+  component "MetadataServer\n(registre RMI :1099)" as MS
+  component "MetadataServiceImpl\n(arborescence, blocs, droits)" as MSI
+  component "HeartbeatMonitor" as HB
+  component "ReplicationManager\n(auto-guérison)" as RM
+  database "namespace.ser" as NS
+}
+
+node "Nœud de stockage 1" {
+  component "StorageNode" as SN1
+  component "TcpBlockServer :9001" as T1
+  database "BlockStore (*.blk)" as B1
+}
+node "Nœud de stockage 2" {
+  component "StorageNode" as SN2
+  component "TcpBlockServer :9002" as T2
+  database "BlockStore (*.blk)" as B2
+}
+node "Nœud de stockage 3" {
+  component "StorageNode" as SN3
+  component "TcpBlockServer :9003" as T3
+  database "BlockStore (*.blk)" as B3
+}
+
+U --> CLI
+CLI ..> MS : RMI MetadataService\n(createFile, openFile, commit, ls…)
+SN1 ..> MS : RMI NodeRegistryService\n(register, heartbeat, blockReceived)
+SN2 ..> MS
+SN3 ..> MS
+MS --> MSI
+HB --> MSI : expireNodes()
+HB --> RM : scan()
+RM --> MSI
+MSI --> NS : instantané
+
+CLI -[#blue,thickness=2]-> T1 : TCP : PUT / GET de blocs
+CLI -[#blue,thickness=2]-> T2
+CLI -[#blue,thickness=2]-> T3
+T1 -[#blue]-> T2 : TCP : GET (réplication)
+T2 -[#blue]-> T3
+SN1 --> T1
+SN2 --> T2
+SN3 --> T3
+T1 --> B1
+T2 --> B2
+T3 --> B3
+
+legend right
+  Traits pointillés : RMI (métadonnées, ordres)
+  Traits bleus : Sockets TCP (données)
+endlegend
+@enduml

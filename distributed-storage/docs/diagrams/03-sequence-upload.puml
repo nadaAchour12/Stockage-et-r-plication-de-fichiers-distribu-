@@ -1,0 +1,30 @@
+@startuml
+title Séquence — envoi d'un fichier (upload)
+skinparam shadowing false
+participant "UploadManager\n(client)" as C
+participant "MetadataServiceImpl" as M
+participant "TcpBlockServer\nnœud A" as A
+participant "TcpBlockServer\nnœud B" as B
+
+C -> M : createFile(user, path, size, 0, 0)  [RMI]
+M -> M : découpe en blocs, choisit R nœuds/bloc\n(les moins chargés)
+M --> C : FileInfo (blocs + nœuds cibles)
+
+loop pour chaque bloc (en parallèle)
+  C -> C : lit le bloc, calcule SHA-256
+  par répliques
+    C -> A : PUT blockId, sha256, longueur, octets  [TCP]
+    A -> A : écrit .tmp, vérifie SHA-256, renomme
+    A -> M : blockReceived(A, blockId, taille, sha256)  [RMI]
+    A --> C : ST_OK
+  else
+    C -> B : PUT blockId, sha256, longueur, octets  [TCP]
+    B -> M : blockReceived(B, …)  [RMI]
+    B --> C : ST_OK
+  end
+end
+
+C -> M : commitFile(user, path, {blockId → sha256})  [RMI]
+M -> M : vérifie ≥ 1 réplique/bloc et empreintes,\nfichier COMPLETE, sauvegarde l'espace de noms
+M --> C : OK
+@enduml

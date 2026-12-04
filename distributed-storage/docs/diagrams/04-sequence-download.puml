@@ -1,0 +1,22 @@
+@startuml
+title Séquence — téléchargement avec bascule de réplique
+skinparam shadowing false
+participant "DownloadManager\n(client)" as C
+participant "MetadataServiceImpl" as M
+participant "Nœud A\n(réplique corrompue)" as A
+participant "Nœud B" as B
+
+C -> M : openFile(user, path)  [RMI]
+M -> M : contrôle des droits\nrépliques vivantes de chaque bloc
+M --> C : FileInfo (blocs, sha256, emplacements)
+
+loop pour chaque bloc (en parallèle)
+  C -> A : GET blockId  [TCP]
+  A --> C : octets
+  C -> C : SHA-256 ≠ attendu → réplique rejetée
+  C -> B : GET blockId  [TCP]
+  B --> C : octets
+  C -> C : SHA-256 OK → écrit à l'offset index × blockSize
+end
+C -> C : renomme fichier.part → fichier
+@enduml
